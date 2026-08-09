@@ -399,6 +399,12 @@
     box-shadow: 0 12px 28px -16px rgba(0,0,0,0.45);
   }
   .export-menu[hidden] { display: none; }
+  .export-menu.mobile-menu,
+  .reader-theme-menu.mobile-menu {
+    position: fixed;
+    z-index: 100;
+    max-width: calc(100vw - 16px);
+  }
   .export-menu button {
     width: 100%; padding: 8px 10px; border: 0; border-radius: 5px;
     background: transparent; color: var(--text-primary); cursor: pointer;
@@ -749,14 +755,14 @@
   </button>
 
   <button class="textbtn" id="openBtn">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
     <span class="btn-label">Open</span>
   </button>
   <input type="file" id="fileInput" accept=".md,.markdown,.txt,text/markdown,text/plain" />
 
   <div class="export-menu-wrap">
   <button class="textbtn" id="downloadBtn" aria-haspopup="true" aria-expanded="false">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
     <span class="btn-label">Export</span>
   </button>
   <div class="export-menu" id="exportMenu" hidden>
@@ -906,12 +912,25 @@ function hello(name) {
 
   function closeReaderThemeMenu() {
     readerThemeMenu.hidden = true;
+    readerThemeMenu.classList.remove('mobile-menu');
+    readerThemeMenu.style.top = '';
+    readerThemeMenu.style.right = '';
     readerThemeTrigger.setAttribute('aria-expanded', 'false');
+  }
+
+  function positionMobileMenu(menu, trigger) {
+    if (!window.matchMedia('(max-width: 768px)').matches) return;
+    const rect = trigger.getBoundingClientRect();
+    menu.classList.add('mobile-menu');
+    menu.style.top = Math.round(rect.bottom + 6) + 'px';
+    menu.style.right = Math.max(8, Math.round(window.innerWidth - rect.right)) + 'px';
   }
 
   readerThemeTrigger.addEventListener('click', (e) => {
     e.stopPropagation();
     readerThemeMenu.hidden = !readerThemeMenu.hidden;
+    if (!readerThemeMenu.hidden) positionMobileMenu(readerThemeMenu, readerThemeTrigger);
+    else closeReaderThemeMenu();
     readerThemeTrigger.setAttribute('aria-expanded', String(!readerThemeMenu.hidden));
   });
   readerThemeMenu.addEventListener('click', (e) => {
@@ -1110,12 +1129,17 @@ function hello(name) {
 
   function closeExportMenu() {
     exportMenu.hidden = true;
+    exportMenu.classList.remove('mobile-menu');
+    exportMenu.style.top = '';
+    exportMenu.style.right = '';
     downloadBtn.setAttribute('aria-expanded', 'false');
   }
 
   downloadBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     exportMenu.hidden = !exportMenu.hidden;
+    if (!exportMenu.hidden) positionMobileMenu(exportMenu, downloadBtn);
+    else closeExportMenu();
     downloadBtn.setAttribute('aria-expanded', String(!exportMenu.hidden));
   });
   exportMenu.addEventListener('click', (e) => {
