@@ -8,6 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,500;0,8..60,600;1,8..60,400&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.5/purify.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
   :root {
     --font-ui: 'Inter', system-ui, sans-serif;
@@ -294,16 +295,60 @@
   .segmented button:hover { background: var(--bg-gutter); color: var(--text-primary); }
   .segmented button.active { background: var(--accent); color: #fff; }
 
-  select#readerTheme {
+  .reader-theme-picker {
+    position: relative;
+    flex-shrink: 0;
+  }
+  .reader-theme-trigger {
+    display: flex;
+    align-items: center;
+    gap: 9px;
     font-family: var(--font-ui);
     font-size: 13px;
+    font-weight: 500;
     color: var(--text-primary);
     background: var(--bg-panel);
     border: 1px solid var(--border);
     border-radius: 7px;
-    padding: 7px 10px;
+    padding: 7px 10px 7px 11px;
     cursor: pointer;
+    line-height: 1.25;
+    transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
   }
+  .reader-theme-trigger svg { width: 14px; height: 14px; color: var(--text-secondary); }
+  .reader-theme-trigger:hover { background: var(--bg-gutter); border-color: var(--border-strong); }
+  .reader-theme-trigger:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .reader-theme-menu {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 184px;
+    padding: 5px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-panel);
+    box-shadow: 0 16px 32px -18px rgba(0,0,0,0.48);
+  }
+  .reader-theme-menu[hidden] { display: none; }
+  .reader-theme-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 8px 9px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-primary);
+    cursor: pointer;
+    font: 500 13px var(--font-ui);
+    text-align: left;
+  }
+  .reader-theme-option:hover { background: var(--bg-gutter); }
+  .reader-theme-option.active { background: var(--accent-soft); color: var(--accent-ink); }
+  .reader-theme-option .theme-note { color: var(--text-tertiary); font-size: 11px; font-weight: 400; }
+  .reader-theme-native { display: none; }
 
   .iconbtn {
     display: flex;
@@ -339,6 +384,45 @@
   }
   .textbtn:hover { background: var(--bg-gutter); color: var(--text-primary); }
   .textbtn svg { width: 14px; height: 14px; }
+
+  .export-menu-wrap { position: relative; }
+  .export-menu {
+    position: absolute;
+    z-index: 10;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 156px;
+    padding: 5px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-panel);
+    box-shadow: 0 12px 28px -16px rgba(0,0,0,0.45);
+  }
+  .export-menu[hidden] { display: none; }
+  .export-menu button {
+    width: 100%; padding: 8px 10px; border: 0; border-radius: 5px;
+    background: transparent; color: var(--text-primary); cursor: pointer;
+    font: 500 13px var(--font-ui); text-align: left;
+  }
+  .export-menu button:hover { background: var(--bg-gutter); }
+
+  /* ---------- Distraction-free reader ---------- */
+  #exitReadingBtn {
+    display: none;
+    position: fixed;
+    z-index: 10001;
+    top: 14px;
+    right: 16px;
+    box-shadow: 0 8px 22px -12px rgba(0,0,0,0.5);
+  }
+  body.reading-mode header,
+  body.reading-mode footer { display: none; }
+  body.reading-mode #appScreen { height: 100vh; }
+  body.reading-mode #appScreen main { height: 100vh; }
+  body.reading-mode #editorPane { display: none !important; }
+  body.reading-mode #previewPane { display: flex !important; flex: 1 1 100%; }
+  body.reading-mode .preview-inner { max-width: min(calc(var(--reader-maxw, 760px) * 1.45), 1100px, 94%); padding-top: 80px; }
+  body.reading-mode #exitReadingBtn { display: flex; }
 
   .toolbar-controls {
     display: flex;
@@ -533,8 +617,7 @@
       padding-bottom: 2px;
     }
     .toolbar-controls::-webkit-scrollbar { display: none; }
-    .segmented, select#readerTheme, .iconbtn, .textbtn { flex-shrink: 0; }
-    select#readerTheme { max-width: 108px; }
+    .segmented, .reader-theme-picker, .iconbtn, .textbtn { flex-shrink: 0; }
 
     main.mode-split { flex-direction: column; }
     main.mode-split #editorPane {
@@ -576,8 +659,8 @@
   /* Comfortable tap targets on touch devices */
   @media (hover: none) and (pointer: coarse) {
     .iconbtn { width: 40px; height: 40px; }
-    .segmented button, select#readerTheme, .textbtn { padding-top: 9px; padding-bottom: 9px; }
-    button, select, .iconbtn, .textbtn { touch-action: manipulation; }
+    .segmented button, .reader-theme-trigger, .textbtn { padding-top: 9px; padding-bottom: 9px; }
+    button, select, .iconbtn, .textbtn, .reader-theme-trigger { touch-action: manipulation; }
   }
 </style>
 </head>
@@ -636,16 +719,33 @@
     <button data-mode-btn="preview">Preview</button>
   </div>
 
-  <select id="readerTheme" title="Reader theme">
-    <option value="github">GitHub</option>
-    <option value="manuscript">Manuscript</option>
-    <option value="terminal">Terminal</option>
-    <option value="newsprint">Newsprint</option>
-  </select>
+  <div class="reader-theme-picker">
+    <button class="reader-theme-trigger" id="readerThemeTrigger" type="button" aria-haspopup="true" aria-expanded="false">
+      <span id="readerThemeValue">GitHub</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div class="reader-theme-menu" id="readerThemeMenu" hidden>
+      <button class="reader-theme-option active" type="button" data-reader-theme="github">GitHub <span class="theme-note">Clean</span></button>
+      <button class="reader-theme-option" type="button" data-reader-theme="manuscript">Manuscript <span class="theme-note">Serif</span></button>
+      <button class="reader-theme-option" type="button" data-reader-theme="terminal">Terminal <span class="theme-note">Mono</span></button>
+      <button class="reader-theme-option" type="button" data-reader-theme="newsprint">Newsprint <span class="theme-note">Editorial</span></button>
+    </div>
+    <select class="reader-theme-native" id="readerTheme" aria-hidden="true" tabindex="-1">
+      <option value="github">GitHub</option>
+      <option value="manuscript">Manuscript</option>
+      <option value="terminal">Terminal</option>
+      <option value="newsprint">Newsprint</option>
+    </select>
+  </div>
 
   <button class="iconbtn" id="themeToggle" title="Toggle dark mode" aria-label="Toggle dark mode">
     <svg id="sunIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
     <svg id="moonIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  </button>
+
+  <button class="textbtn" id="readingModeBtn" title="Read in full screen">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+    <span class="btn-label">Read</span>
   </button>
 
   <button class="textbtn" id="openBtn">
@@ -654,10 +754,16 @@
   </button>
   <input type="file" id="fileInput" accept=".md,.markdown,.txt,text/markdown,text/plain" />
 
-  <button class="textbtn" id="downloadBtn">
+  <div class="export-menu-wrap">
+  <button class="textbtn" id="downloadBtn" aria-haspopup="true" aria-expanded="false">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-    <span class="btn-label">Download</span>
+    <span class="btn-label">Export</span>
   </button>
+  <div class="export-menu" id="exportMenu" hidden>
+    <button type="button" data-export="markdown">Markdown (.md)</button>
+    <button type="button" data-export="epub">EPUB (.epub)</button>
+  </div>
+  </div>
   </div>
 </header>
 
@@ -674,6 +780,11 @@
     </div>
   </div>
 </main>
+
+<button class="textbtn" id="exitReadingBtn" type="button" aria-label="Exit reading mode">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6l-12 12M6 6l12 12"/></svg>
+  Exit reading
+</button>
 
 <footer>
   <span id="wordCount">0 words</span>
@@ -694,12 +805,18 @@
   const main = document.getElementById('main');
   const modeSwitch = document.getElementById('modeSwitch');
   const readerThemeSelect = document.getElementById('readerTheme');
+  const readerThemeTrigger = document.getElementById('readerThemeTrigger');
+  const readerThemeValue = document.getElementById('readerThemeValue');
+  const readerThemeMenu = document.getElementById('readerThemeMenu');
   const readerLabel = document.getElementById('readerLabel');
   const themeToggle = document.getElementById('themeToggle');
   const filenameInput = document.getElementById('filename');
   const openBtn = document.getElementById('openBtn');
   const fileInput = document.getElementById('fileInput');
   const downloadBtn = document.getElementById('downloadBtn');
+  const exportMenu = document.getElementById('exportMenu');
+  const readingModeBtn = document.getElementById('readingModeBtn');
+  const exitReadingBtn = document.getElementById('exitReadingBtn');
   const wordCount = document.getElementById('wordCount');
   const charCount = document.getElementById('charCount');
   const lineCount = document.getElementById('lineCount');
@@ -779,9 +896,32 @@ function hello(name) {
     s.setProperty('--reader-leading', t.leading);
     s.setProperty('--reader-maxw', t.maxw);
     readerLabel.textContent = 'Reader: ' + READER_THEMES[key].label;
+    readerThemeValue.textContent = READER_THEMES[key].label;
+    [...readerThemeMenu.querySelectorAll('[data-reader-theme]')].forEach(option => {
+      option.classList.toggle('active', option.dataset.readerTheme === key);
+    });
   }
 
   readerThemeSelect.addEventListener('change', applyReaderTheme);
+
+  function closeReaderThemeMenu() {
+    readerThemeMenu.hidden = true;
+    readerThemeTrigger.setAttribute('aria-expanded', 'false');
+  }
+
+  readerThemeTrigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    readerThemeMenu.hidden = !readerThemeMenu.hidden;
+    readerThemeTrigger.setAttribute('aria-expanded', String(!readerThemeMenu.hidden));
+  });
+  readerThemeMenu.addEventListener('click', (e) => {
+    const option = e.target.closest('[data-reader-theme]');
+    if (!option) return;
+    readerThemeSelect.value = option.dataset.readerTheme;
+    readerThemeSelect.dispatchEvent(new Event('change'));
+    closeReaderThemeMenu();
+  });
+  document.addEventListener('click', closeReaderThemeMenu);
 
   // ---------- Dark / light toggle ----------
   themeToggle.addEventListener('click', () => {
@@ -800,6 +940,35 @@ function hello(name) {
     btn.classList.add('active');
     main.className = 'mode-' + btn.dataset.modeBtn;
   });
+
+  // ---------- Distraction-free reader ----------
+  let readingModeActive = false;
+  let modeBeforeReading = 'mode-split';
+
+  function setActiveModeButton(mode) {
+    [...modeSwitch.children].forEach(button => button.classList.toggle('active', button.dataset.modeBtn === mode));
+  }
+
+  function enterReadingMode(skipHistory) {
+    if (readingModeActive) return;
+    modeBeforeReading = main.className;
+    readingModeActive = true;
+    main.className = 'mode-preview';
+    document.body.classList.add('reading-mode');
+    if (!skipHistory) history.pushState({ screen: 'reader' }, '', '#reader');
+  }
+
+  function exitReadingMode(skipHistory) {
+    if (!readingModeActive) return;
+    readingModeActive = false;
+    document.body.classList.remove('reading-mode');
+    main.className = modeBeforeReading;
+    setActiveModeButton(modeBeforeReading.replace('mode-', ''));
+    if (!skipHistory && history.state && history.state.screen === 'reader') history.back();
+  }
+
+  readingModeBtn.addEventListener('click', () => enterReadingMode(false));
+  exitReadingBtn.addEventListener('click', () => exitReadingMode(false));
 
   // ---------- Rendering + stats ----------
   function render() {
@@ -885,15 +1054,82 @@ function hello(name) {
     reader.readAsText(file);
   });
 
-  // ---------- Download ----------
-  downloadBtn.addEventListener('click', () => {
-    const blob = new Blob([editor.value], { type: 'text/markdown' });
+  // ---------- Export ----------
+  function exportFilename(extension) {
+    const base = (filenameInput.value.trim() || 'untitled').replace(/\.(md|markdown|txt|pdf|epub)$/i, '');
+    return base + '.' + extension;
+  }
+
+  function downloadBlob(blob, filename) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = filenameInput.value.trim() || 'untitled.md';
+    a.download = filename;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  function getExportTheme() {
+    const key = readerThemeSelect.value;
+    const isDark = document.body.getAttribute('data-mode') === 'dark';
+    return READER_THEMES[key][isDark ? 'dark' : 'light'];
+  }
+
+  function getRenderedExportHtml() {
+    const raw = editor.value.trim();
+    return raw ? DOMPurify.sanitize(marked.parse(raw)) : '<p>This document is empty.</p>';
+  }
+
+  function exportMarkdown() {
+    downloadBlob(new Blob([editor.value], { type: 'text/markdown' }), exportFilename('md'));
+  }
+
+  function escapeXml(value) {
+    return String(value).replace(/[<>&'\"]/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[char]);
+  }
+
+  function exportEpub() {
+    if (typeof JSZip === 'undefined') {
+      alert('The EPUB exporter could not be loaded. Please check your connection and try again.');
+      return;
+    }
+    const t = getExportTheme();
+    const title = (filenameInput.value.trim() || 'Untitled').replace(/\.(md|markdown|txt|pdf|epub)$/i, '');
+    const id = 'urn:uuid:' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2));
+    const css = `@charset "utf-8"; body { margin: 5%; color: ${t.fg}; background: ${t.bg}; font-family: ${t.font}; font-size: ${t.size}; line-height: ${t.leading}; } h1,h2,h3,h4,h5,h6 { line-height: 1.3; font-weight: 600; } h1 { font-size: 1.9em; border-bottom: 1px solid ${t.rule}; padding-bottom: .3em; } h2 { font-size: 1.5em; border-bottom: 1px solid ${t.rule}; padding-bottom: .25em; } h3 { font-size: 1.25em; } a { color: ${t.link}; } img { max-width: 100%; } blockquote { margin: 1em 0; padding: .2em 1em; border-left: 3px solid ${t.link}; color: ${t.quote}; } code,pre { font-family: monospace; background: ${t.codeBg}; } code { padding: .15em .4em; } pre { padding: 1em; white-space: pre-wrap; } table { border-collapse: collapse; width: 100%; } th,td { border: 1px solid ${t.rule}; padding: 6px 10px; text-align: left; } th { background: ${t.codeBg}; }`;
+    const xhtml = `<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head><title>${escapeXml(title)}</title><link rel="stylesheet" type="text/css" href="styles.css"/></head><body>${getRenderedExportHtml()}</body></html>`;
+    const zip = new JSZip();
+    zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
+    zip.file('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
+    zip.file('OEBPS/styles.css', css);
+    zip.file('OEBPS/content.xhtml', xhtml);
+    zip.file('OEBPS/nav.xhtml', `<?xml version="1.0" encoding="utf-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head><title>Contents</title></head><body><nav xmlns:epub="http://www.idpf.org/2007/ops" epub:type="toc" id="toc"><h1>Contents</h1><ol><li><a href="content.xhtml">${escapeXml(title)}</a></li></ol></nav></body></html>`);
+    zip.file('OEBPS/content.opf', `<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">${escapeXml(id)}</dc:identifier><dc:title>${escapeXml(title)}</dc:title><dc:language>en</dc:language><meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')}</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="content" href="content.xhtml" media-type="application/xhtml+xml"/><item id="css" href="styles.css" media-type="text/css"/></manifest><spine><itemref idref="content"/></spine></package>`);
+    zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }).then(blob => downloadBlob(blob, exportFilename('epub')));
+  }
+
+  function closeExportMenu() {
+    exportMenu.hidden = true;
+    downloadBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  downloadBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    exportMenu.hidden = !exportMenu.hidden;
+    downloadBtn.setAttribute('aria-expanded', String(!exportMenu.hidden));
+  });
+  exportMenu.addEventListener('click', (e) => {
+    const format = e.target.dataset.export;
+    if (!format) return;
+    closeExportMenu();
+    ({ markdown: exportMarkdown, epub: exportEpub })[format]();
+  });
+  document.addEventListener('click', closeExportMenu);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    closeExportMenu();
+    closeReaderThemeMenu();
+    if (readingModeActive) exitReadingMode(false);
   });
 
   // ---------- Landing screen ----------
@@ -1007,10 +1243,13 @@ function hello(name) {
   window.addEventListener('popstate', (e) => {
     const state = e.state;
     const onEditor = !appScreen.classList.contains('hidden-screen');
+    if (readingModeActive && (!state || state.screen !== 'reader')) exitReadingMode(true);
     if ((!state || state.screen === 'home') && onEditor) {
       showLanding(true);
     } else if (state && state.screen === 'editor' && !onEditor) {
       showApp(true);
+    } else if (state && state.screen === 'reader' && onEditor) {
+      enterReadingMode(true);
     }
   });
 
