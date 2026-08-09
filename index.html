@@ -406,6 +406,7 @@
     flex: 1;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+    scroll-behavior: smooth;
     background: var(--reader-bg, var(--bg-panel));
   }
   .preview-inner {
@@ -416,6 +417,10 @@
     font-family: var(--reader-font, var(--font-ui));
     font-size: var(--reader-size, 16px);
     line-height: var(--reader-leading, 1.7);
+  }
+  /* Full-width preview (no editor pane) can afford a wider column than split view */
+  main.mode-preview .preview-inner {
+    max-width: min(calc(var(--reader-maxw, 760px) * 1.45), 1100px, 94%);
   }
 
   /* ---------- Footer status bar ---------- */
@@ -833,6 +838,21 @@ function hello(name) {
 
   editor.addEventListener('input', render);
   editor.addEventListener('scroll', () => { gutter.scrollTop = editor.scrollTop; });
+
+  // ---------- Arrow-key scrolling (Preview / reading) ----------
+  function isTypingTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT' || el.isContentEditable;
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    if (isTypingTarget(document.activeElement)) return; // don't hijack cursor movement while typing
+    if (appScreen.classList.contains('hidden-screen')) return; // still on landing screen
+    if (!previewScroll || previewScroll.offsetParent === null) return; // preview pane not visible
+    e.preventDefault();
+    previewScroll.scrollBy({ top: e.key === 'ArrowDown' ? 90 : -90, behavior: 'smooth' });
+  });
 
   // ---------- Open file ----------
   openBtn.addEventListener('click', () => fileInput.click());
