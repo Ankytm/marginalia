@@ -9,6 +9,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.5/purify.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
   :root {
     --font-ui: 'Inter', system-ui, sans-serif;
@@ -413,13 +414,33 @@
   .export-menu button:hover { background: var(--bg-gutter); }
 
   /* ---------- Distraction-free reader ---------- */
-  #exitReadingBtn {
+  #exitReadingBtn { display: none; }
+  .reading-close-btn {
     display: none;
     position: fixed;
     z-index: 10001;
-    top: 14px;
-    right: 16px;
+    top: 18px;
+    right: 18px;
+    width: 38px;
+    height: 38px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--bg-panel);
+    color: var(--text-secondary);
+    cursor: pointer;
+    opacity: 0.55;
     box-shadow: 0 8px 22px -12px rgba(0,0,0,0.5);
+    transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  }
+  .reading-close-btn svg { width: 17px; height: 17px; }
+  .reading-close-btn:hover,
+  .reading-close-btn:focus-visible {
+    opacity: 1;
+    background: var(--bg-gutter);
+    color: var(--text-primary);
+    transform: scale(1.05);
   }
   body.reading-mode header,
   body.reading-mode footer { display: none; }
@@ -427,8 +448,12 @@
   body.reading-mode #appScreen main { height: 100vh; }
   body.reading-mode #editorPane { display: none !important; }
   body.reading-mode #previewPane { display: flex !important; flex: 1 1 100%; }
-  body.reading-mode .preview-inner { max-width: min(calc(var(--reader-maxw, 760px) * 1.45), 1100px, 94%); padding-top: 80px; }
-  body.reading-mode #exitReadingBtn { display: flex; }
+  body.reading-mode .preview-inner { max-width: min(calc(var(--reader-maxw, 760px) * 1.45), 1100px, 94%); padding-top: 60px; }
+  body.reading-mode .reading-close-btn { display: flex; }
+  @supports (height: 100dvh) {
+    body.reading-mode #appScreen,
+    body.reading-mode #appScreen main { height: 100dvh; }
+  }
 
   .toolbar-controls {
     display: flex;
@@ -497,7 +522,8 @@
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     scroll-behavior: smooth;
-    background: var(--reader-bg, var(--bg-panel));
+    background-color: var(--reader-bg, var(--bg-panel));
+    background-image: none;
   }
   .preview-inner {
     max-width: var(--reader-maxw, 760px);
@@ -507,6 +533,8 @@
     font-family: var(--reader-font, var(--font-ui));
     font-size: var(--reader-size, 16px);
     line-height: var(--reader-leading, 1.7);
+    background-color: var(--reader-bg, var(--bg-panel));
+    position: relative;
   }
   /* Full-width preview (no editor pane) can afford a wider column than split view */
   main.mode-preview .preview-inner {
@@ -767,6 +795,8 @@
   </button>
   <div class="export-menu" id="exportMenu" hidden>
     <button type="button" data-export="markdown">Markdown (.md)</button>
+    <button type="button" data-export="print">Print</button>
+    <button type="button" data-export="pdf">PDF (.pdf)</button>
     <button type="button" data-export="epub">EPUB (.epub)</button>
   </div>
   </div>
@@ -787,9 +817,8 @@
   </div>
 </main>
 
-<button class="textbtn" id="exitReadingBtn" type="button" aria-label="Exit reading mode">
+<button class="reading-close-btn" id="exitReadingBtn" type="button" aria-label="Exit reading mode" title="Exit reading mode">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6l-12 12M6 6l12 12"/></svg>
-  Exit reading
 </button>
 
 <footer>
@@ -901,6 +930,7 @@ function hello(name) {
     s.setProperty('--reader-size', t.size);
     s.setProperty('--reader-leading', t.leading);
     s.setProperty('--reader-maxw', t.maxw);
+    previewScroll.dataset.readerTheme = key;
     readerLabel.textContent = 'Reader: ' + READER_THEMES[key].label;
     readerThemeValue.textContent = READER_THEMES[key].label;
     [...readerThemeMenu.querySelectorAll('[data-reader-theme]')].forEach(option => {
@@ -975,6 +1005,8 @@ function hello(name) {
     main.className = 'mode-preview';
     document.body.classList.add('reading-mode');
     if (!skipHistory) history.pushState({ screen: 'reader' }, '', '#reader');
+    const el = document.documentElement;
+    if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
   }
 
   function exitReadingMode(skipHistory) {
@@ -984,7 +1016,13 @@ function hello(name) {
     main.className = modeBeforeReading;
     setActiveModeButton(modeBeforeReading.replace('mode-', ''));
     if (!skipHistory && history.state && history.state.screen === 'reader') history.back();
+    if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
   }
+
+  // Keep app state in sync if the person exits fullscreen natively (Escape key, browser UI, etc.)
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && readingModeActive) exitReadingMode(false);
+  });
 
   readingModeBtn.addEventListener('click', () => enterReadingMode(false));
   exitReadingBtn.addEventListener('click', () => exitReadingMode(false));
@@ -1103,6 +1141,313 @@ function hello(name) {
     downloadBlob(new Blob([editor.value], { type: 'text/markdown' }), exportFilename('md'));
   }
 
+  function exportPrint() {
+    const t = getExportTheme();
+    const title = (filenameInput.value.trim() || 'Untitled').replace(/\.(md|markdown|txt|pdf|epub)$/i, '');
+    const bodyHtml = getRenderedExportHtml();
+    const css = `
+      @page { margin: 18mm 16mm; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; }
+      body { color: ${t.fg}; background: ${t.bg}; font-family: ${t.font}; font-size: ${t.size}; line-height: ${t.leading}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      h1, h2, h3, h4, h5, h6 { line-height: 1.3; font-weight: 600; margin: 1.2em 0 0.5em; page-break-after: avoid; break-after: avoid; }
+      h1:first-child, h2:first-child { margin-top: 0; }
+      h1 { font-size: 1.9em; border-bottom: 1px solid ${t.rule}; padding-bottom: 0.3em; }
+      h2 { font-size: 1.5em; border-bottom: 1px solid ${t.rule}; padding-bottom: 0.25em; }
+      h3 { font-size: 1.25em; }
+      p { margin: 0.8em 0; }
+      p, li { orphans: 3; widows: 3; }
+      a { color: ${t.link}; text-decoration: none; }
+      img { max-width: 100%; }
+      blockquote { margin: 1em 0; padding: 0.2em 1em; border-left: 3px solid ${t.link}; color: ${t.quote}; page-break-inside: avoid; break-inside: avoid; }
+      code { font-family: 'JetBrains Mono', monospace; font-size: 0.88em; background: ${t.codeBg}; padding: 0.15em 0.4em; border-radius: 4px; }
+      pre { font-family: 'JetBrains Mono', monospace; background: ${t.codeBg}; padding: 12px 14px; border-radius: 8px; white-space: pre-wrap; word-wrap: break-word; page-break-inside: avoid; break-inside: avoid; }
+      pre code { background: none; padding: 0; }
+      ul, ol { padding-left: 1.6em; margin: 0.8em 0; }
+      li { margin: 0.3em 0; }
+      table { border-collapse: collapse; width: 100%; margin: 1em 0; page-break-inside: avoid; break-inside: avoid; }
+      th, td { border: 1px solid ${t.rule}; padding: 6px 10px; text-align: left; }
+      th { background: ${t.codeBg}; }
+      hr { border: none; border-top: 1px solid ${t.rule}; margin: 2em 0; }
+    `;
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeXml(title)}</title><style>${css}</style></head><body>${bodyHtml}</body></html>`;
+
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow.document;
+    doc.open();
+    doc.write(html);
+    doc.close();
+
+    let cleaned = false;
+    function cleanup() {
+      if (cleaned) return;
+      cleaned = true;
+      setTimeout(() => { if (iframe.parentNode) iframe.parentNode.removeChild(iframe); }, 300);
+    }
+
+    iframe.contentWindow.addEventListener('afterprint', cleanup);
+    setTimeout(() => {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+      setTimeout(cleanup, 4000); // fallback in case afterprint doesn't fire
+    }, 200);
+  }
+
+  function hexToRgbArr(hex) {
+    hex = String(hex).replace('#', '');
+    if (hex.length === 3) hex = hex.split('').map(c => c + c).join('');
+    const num = parseInt(hex, 16);
+    return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+  }
+
+  function mapThemeFont(fontCss) {
+    if (/mono/i.test(fontCss)) return 'courier';
+    if (/serif|georgia|lora/i.test(fontCss)) return 'times';
+    return 'helvetica';
+  }
+
+  // Generates a real, directly downloadable PDF with selectable vector text
+  // (not a screenshot / print-dialog capture), styled with the active reader theme.
+  function exportPdfDirect() {
+    if (typeof window.jspdf === 'undefined') {
+      alert('The PDF generator could not be loaded. Please check your connection and try again.');
+      return;
+    }
+    const { jsPDF } = window.jspdf;
+    const t = getExportTheme();
+    const title = (filenameInput.value.trim() || 'Untitled').replace(/\.(md|markdown|txt|pdf|epub)$/i, '');
+    const raw = editor.value.trim();
+    const container = document.createElement('div');
+    container.innerHTML = raw ? DOMPurify.sanitize(marked.parse(raw)) : '<p>This document is empty.</p>';
+
+    const baseFont = mapThemeFont(t.font);
+    const fg = hexToRgbArr(t.fg);
+    const linkColor = hexToRgbArr(t.link);
+    const ruleColor = hexToRgbArr(t.rule);
+    const codeBg = hexToRgbArr(t.codeBg);
+
+    const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+    doc.setProperties({ title });
+
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const margin = 54;
+    const fullW = pageW - margin * 2;
+    const bodySize = 11.5;
+    const lineGap = 1.45;
+    let y = margin;
+    let leftIndent = 0;
+
+    function curX() { return margin + leftIndent; }
+    function curW() { return fullW - leftIndent; }
+
+    function ensureSpace(h) {
+      if (y + h > pageH - margin) { doc.addPage(); y = margin; }
+    }
+
+    function collectRuns(node, runs, style) {
+      style = style || { bold: false, italic: false, mono: false, link: false };
+      node.childNodes.forEach(child => {
+        if (child.nodeType === 3) {
+          const text = child.textContent.replace(/\s+/g, ' ');
+          if (text) runs.push(Object.assign({ text: text }, style));
+        } else if (child.nodeType === 1) {
+          const tag = child.tagName.toLowerCase();
+          const s = Object.assign({}, style);
+          if (tag === 'strong' || tag === 'b') s.bold = true;
+          if (tag === 'em' || tag === 'i') s.italic = true;
+          if (tag === 'code') s.mono = true;
+          if (tag === 'a') s.link = true;
+          if (tag === 'br') { runs.push(Object.assign({ text: '\n' }, style)); return; }
+          collectRuns(child, runs, s);
+        }
+      });
+    }
+
+    function fontFor(run) {
+      const family = run.mono ? 'courier' : baseFont;
+      let style = 'normal';
+      if (run.bold && run.italic) style = 'bolditalic';
+      else if (run.bold) style = 'bold';
+      else if (run.italic) style = 'italic';
+      return { family: family, style: style };
+    }
+
+    function drawRuns(runs, x0, maxWidth, size) {
+      let x = x0;
+      const lineHeight = size * lineGap;
+      runs.forEach(run => {
+        if (run.text === '\n') { x = x0; y += lineHeight; ensureSpace(lineHeight); return; }
+        const words = run.text.split(' ');
+        const f = fontFor(run);
+        doc.setFont(f.family, f.style);
+        doc.setFontSize(size);
+        doc.setTextColor.apply(doc, run.link ? linkColor : fg);
+        words.forEach((word, i) => {
+          if (word === '') return;
+          const piece = word + (i < words.length - 1 ? ' ' : '');
+          const w = doc.getTextWidth(piece);
+          if (x + w > x0 + maxWidth && x > x0) { x = x0; y += lineHeight; ensureSpace(lineHeight); }
+          doc.text(piece, x, y);
+          x += w;
+        });
+      });
+      y += lineHeight;
+    }
+
+    function renderCodeBlock(el) {
+      ensureSpace(bodySize * lineGap);
+      doc.setDrawColor.apply(doc, ruleColor);
+      doc.setLineWidth(0.75);
+      doc.line(curX(), y - bodySize, curX() + curW(), y - bodySize);
+      y += 4;
+      doc.setFont('courier', 'normal');
+      const codeSize = bodySize - 1;
+      doc.setFontSize(codeSize);
+      const lineHeight = codeSize * lineGap;
+      const rawLines = el.textContent.replace(/\n$/, '').split('\n');
+      rawLines.forEach(line => {
+        const wrapped = doc.splitTextToSize(line.length ? line : ' ', curW() - 8);
+        wrapped.forEach(wl => {
+          ensureSpace(lineHeight);
+          doc.setTextColor.apply(doc, fg);
+          doc.text(wl, curX() + 8, y);
+          y += lineHeight;
+        });
+      });
+      ensureSpace(lineHeight);
+      doc.line(curX(), y - lineHeight * 0.75, curX() + curW(), y - lineHeight * 0.75);
+      y += 10;
+    }
+
+    function renderTable(el) {
+      const rows = Array.from(el.querySelectorAll('tr'));
+      if (!rows.length) return;
+      const colCount = Math.max.apply(null, rows.map(r => r.children.length));
+      const colW = curW() / colCount;
+      const cellSize = bodySize - 1;
+      const lineHeight = cellSize * lineGap;
+      rows.forEach(row => {
+        const isHeader = row.parentElement && row.parentElement.tagName === 'THEAD';
+        const cells = Array.from(row.children);
+        const wrapped = cells.map(cell => {
+          doc.setFont(baseFont, isHeader ? 'bold' : 'normal');
+          doc.setFontSize(cellSize);
+          return doc.splitTextToSize(cell.textContent.trim() || ' ', colW - 12);
+        });
+        const rowLines = Math.max.apply(null, wrapped.map(w => w.length));
+        const rowHeight = rowLines * lineHeight + 8;
+        ensureSpace(rowHeight);
+        const rowTop = y;
+        cells.forEach((cell, i) => {
+          const cx = curX() + i * colW;
+          if (isHeader) { doc.setFillColor.apply(doc, codeBg); doc.rect(cx, rowTop, colW, rowHeight, 'F'); }
+          doc.setDrawColor.apply(doc, ruleColor);
+          doc.setLineWidth(0.5);
+          doc.rect(cx, rowTop, colW, rowHeight, 'S');
+          doc.setFont(baseFont, isHeader ? 'bold' : 'normal');
+          doc.setFontSize(cellSize);
+          doc.setTextColor.apply(doc, fg);
+          wrapped[i].forEach((line, li) => {
+            doc.text(line, cx + 6, rowTop + 14 + li * lineHeight);
+          });
+        });
+        y = rowTop + rowHeight;
+      });
+      y += 10;
+    }
+
+    function renderList(listEl, indent, ordered) {
+      let idx = 1;
+      Array.from(listEl.children).filter(c => c.tagName === 'LI').forEach(li => {
+        const runs = [];
+        Array.from(li.childNodes).forEach(node => {
+          if (node.nodeType === 1 && (node.tagName === 'UL' || node.tagName === 'OL')) return;
+          if (node.nodeType === 3) { const txt = node.textContent.replace(/\s+/g, ' '); if (txt.trim()) runs.push({ text: txt }); }
+          else if (node.nodeType === 1) collectRuns(node, runs);
+        });
+        const bulletX = curX() + indent;
+        const textX = bulletX + 16;
+        const lineHeight = bodySize * lineGap;
+        ensureSpace(lineHeight);
+        doc.setFont(baseFont, 'normal');
+        doc.setFontSize(bodySize);
+        doc.setTextColor.apply(doc, fg);
+        doc.text(ordered ? (idx++ + '.') : String.fromCharCode(8226), bulletX, y);
+        drawRuns(runs, textX, curW() - indent - 16, bodySize);
+        Array.from(li.children).forEach(child => {
+          if (child.tagName === 'UL') renderList(child, indent + 18, false);
+          if (child.tagName === 'OL') renderList(child, indent + 18, true);
+        });
+      });
+    }
+
+    function renderBlock(el) {
+      const tag = el.tagName.toLowerCase();
+      if (/^h[1-6]$/.test(tag)) {
+        const sizeMap = { h1: 21, h2: 17, h3: 14, h4: 12.5, h5: 12, h6: 11.5 };
+        const hSize = sizeMap[tag];
+        ensureSpace(hSize * lineGap * 1.5);
+        y += hSize * 0.35;
+        const runs = []; collectRuns(el, runs);
+        runs.forEach(r => { r.bold = true; });
+        drawRuns(runs, curX(), curW(), hSize);
+        if (tag === 'h1' || tag === 'h2') {
+          doc.setDrawColor.apply(doc, ruleColor);
+          doc.setLineWidth(0.75);
+          doc.line(curX(), y - 8, curX() + curW(), y - 8);
+          y += 4;
+        }
+        return;
+      }
+      if (tag === 'p') {
+        const runs = []; collectRuns(el, runs);
+        if (!runs.length) return;
+        ensureSpace(bodySize * lineGap);
+        drawRuns(runs, curX(), curW(), bodySize);
+        return;
+      }
+      if (tag === 'blockquote') {
+        const startY = y;
+        leftIndent += 16;
+        Array.from(el.children).forEach(renderBlock);
+        leftIndent -= 16;
+        doc.setDrawColor.apply(doc, linkColor);
+        doc.setLineWidth(2);
+        doc.line(curX() + 4, startY - 4, curX() + 4, y - 10);
+        return;
+      }
+      if (tag === 'pre') { renderCodeBlock(el); return; }
+      if (tag === 'ul') { renderList(el, 0, false); return; }
+      if (tag === 'ol') { renderList(el, 0, true); return; }
+      if (tag === 'hr') { ensureSpace(20); doc.setDrawColor.apply(doc, ruleColor); doc.line(curX(), y, curX() + curW(), y); y += 20; return; }
+      if (tag === 'table') { renderTable(el); return; }
+      if (tag === 'img') {
+        ensureSpace(bodySize * lineGap);
+        doc.setFont(baseFont, 'italic');
+        doc.setFontSize(bodySize);
+        doc.setTextColor.apply(doc, fg);
+        doc.text('[image: ' + (el.getAttribute('alt') || 'untitled') + ']', curX(), y);
+        y += bodySize * lineGap;
+        return;
+      }
+      const runs = []; collectRuns(el, runs);
+      if (runs.length) { ensureSpace(bodySize * lineGap); drawRuns(runs, curX(), curW(), bodySize); }
+    }
+
+    Array.from(container.children).forEach(renderBlock);
+    doc.save(exportFilename('pdf'));
+  }
+
   function escapeXml(value) {
     return String(value).replace(/[<>&'\"]/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[char]);
   }
@@ -1146,7 +1491,7 @@ function hello(name) {
     const format = e.target.dataset.export;
     if (!format) return;
     closeExportMenu();
-    ({ markdown: exportMarkdown, epub: exportEpub })[format]();
+    ({ markdown: exportMarkdown, print: exportPrint, pdf: exportPdfDirect, epub: exportEpub })[format]();
   });
   document.addEventListener('click', closeExportMenu);
   document.addEventListener('keydown', (e) => {
